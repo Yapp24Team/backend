@@ -51,6 +51,13 @@ class Exchange(
     @Column(length = 4000) var counterNotice: String? = null,
     @Column(nullable = false) var completed: Boolean = false,
     var completedName: String? = null,
+    var openedAt: LocalDateTime? = null,
+    var appliedAt: LocalDateTime? = null,
+    var repliedAt: LocalDateTime? = null,
+    var friendSantaId: Long? = null,
+    // 북극 우체국(hq)으로 접수된 반쪽인지, 이미 다른 사람에게 배달됐는지. 기존 행 호환을 위해 nullable
+    var hq: Boolean? = null,
+    var delivered: Boolean? = null,
     @Column(length = 4000) var completedStory: String? = null,
     @Column(nullable = false) var createdAt: LocalDateTime = LocalDateTime.now(),
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) var id: Long = 0,
@@ -72,6 +79,9 @@ class Statue(
     @Column(nullable = false) var santaId: Long = 0,
     @Column(nullable = false, length = 2000) var epitaph: String = "",
     @Column(nullable = false) var tier: String = "눈사람",
+    @Column(length = 100) var name: String? = null,
+    @Column(length = 400) var message: String? = null,
+    var style: Int? = null,
     @Column(nullable = false) var createdAt: LocalDateTime = LocalDateTime.now(),
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) var id: Long = 0,
 )
@@ -82,5 +92,21 @@ object GiftTypes {
         "bungeoppang" to "붕어빵 반 마리",
         "sock" to "수면양말 한 짝",
         "ssangssangbar" to "쌍쌍바 반쪽",
+        "airpod" to "에어팟 한 쪽",
+        "heart" to "반쪽 하트",
+        "chopstick" to "젓가락 한 짝",
+        "ring" to "커플링 한 짝",
     )
 }
+
+@Entity
+@Table(name = "ornaments")
+class Ornament(
+    @Column(nullable = false) var santaId: Long = 0,
+    @Column(nullable = false) var shape: String = "red",
+    @Column(nullable = false, length = 300) var message: String = "",
+    @Column(nullable = false) var x: Double = 0.5,
+    @Column(nullable = false) var y: Double = 0.5,
+    @Column(nullable = false) var createdAt: LocalDateTime = LocalDateTime.now(),
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) var id: Long = 0,
+)

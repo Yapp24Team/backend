@@ -16,9 +16,21 @@ data class CreateExchangeRequest(
     val friendName: String? = null,
     val tip: String? = null,
     val reason: String? = null,
+    val type: String? = null,
+    val message: String? = null,
 )
 data class ReplyRequest(val santaId: Long = 0, val giftId: Long = 0, val counterTip: String? = null)
-data class DonationRequest(val santaId: Long = 0, val item: String = "", val amount: Int = 0)
+data class DonationRequest(
+    val santaId: Long = 0,
+    val item: String = "",
+    val amount: Int = 0,
+    val statueName: String? = null,
+    val statueMessage: String? = null,
+    val style: Int? = null,
+)
+data class OpenRequest(val santaId: Long? = null)
+data class UpdateStatueRequest(val santaId: Long = 0, val name: String? = null, val message: String? = null, val style: Int? = null)
+data class CreateOrnamentRequest(val santaId: Long = 0, val shape: String = "", val message: String = "", val x: Double = 0.5, val y: Double = 0.5)
 
 // 응답
 data class FollowUpResponse(val question: String)
@@ -52,13 +64,37 @@ data class ExchangeDto(
     val completedName: String?,
     val completedStory: String?,
 )
-data class StatueDto(val id: Long, val santaId: Long, val codename: String, val epitaph: String, val tier: String)
+data class StatueDto(
+    val id: Long,
+    val santaId: Long,
+    val codename: String,
+    val epitaph: String,
+    val tier: String,
+    val name: String,
+    val message: String,
+    val style: Int,
+)
+data class TrackedExchangeDto(
+    val token: String,
+    val friendName: String?,
+    val status: String,
+    val sentAt: String,
+    val openedAt: String?,
+    val appliedAt: String?,
+    val repliedAt: String?,
+    val friendCodename: String?,
+    val completedName: String?,
+)
+data class SuggestionsResponse(val suggestions: List<String>)
+data class OrnamentDto(val id: Long, val santaId: Long, val codename: String, val shape: String, val message: String, val x: Double, val y: Double)
+data class OrnamentsResponse(val ornaments: List<OrnamentDto>)
 data class DonationResponse(val santa: SantaDto, val statue: StatueDto)
 data class CompletedDto(val name: String, val story: String, val codenames: List<String>)
 data class TreeResponse(
     val santaCount: Long,
     val completedCount: Long,
     val statueCount: Long,
+    val ornamentCount: Long,
     val completed: List<CompletedDto>,
     val statues: List<StatueDto>,
 )

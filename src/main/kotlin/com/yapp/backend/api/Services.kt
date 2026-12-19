@@ -12,6 +12,8 @@ import com.yapp.backend.domain.ExchangeRepository
 import com.yapp.backend.domain.Gift
 import com.yapp.backend.domain.GiftRepository
 import com.yapp.backend.domain.GiftTypes
+import com.yapp.backend.domain.Ornament
+import com.yapp.backend.domain.OrnamentRepository
 import com.yapp.backend.domain.Santa
 import com.yapp.backend.domain.SantaRepository
 import com.yapp.backend.domain.Statue
@@ -21,10 +23,13 @@ import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.module.kotlin.readValue
 import java.security.SecureRandom
+import java.time.LocalDateTime
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 
 const val HQ_NAME = "산타 본부"
+val STATUE_STYLES = 0..7
+val ORNAMENT_SHAPES = setOf("red", "green", "star", "bell", "candy", "sock")
 
 @Service
 class SantaFlowService(
@@ -35,6 +40,7 @@ class SantaFlowService(
     private val exchanges: ExchangeRepository,
     private val donations: DonationRepository,
     private val statues: StatueRepository,
+    private val ornaments: OrnamentRepository,
 ) {
     private val random = SecureRandom()
 
@@ -57,6 +63,13 @@ class SantaFlowService(
     private fun santaRef(id: Long): SantaRef =
         if (id == 0L) SantaRef(0, HQ_NAME) else SantaRef(id, santas.findById(id).map { it.codename }.orElse(HQ_NAME))
 
+    // 우체국 매칭 상대는 익명 번호로만 보인다
+    private fun Exchange.toSantaRef(): SantaRef? {
+        val id = toSantaId ?: return null
+        if (hq == true) return if (id == 0L) SantaRef(0, "북극 우체국") else SantaRef(id, "익명의 산타 #$id")
+        return santaRef(id)
+    }
+
     private fun findSanta(id: Long): Santa =
         santas.findById(id).orElseThrow { NotFoundException("해당 산타를 찾을 수 없습니다.") }
 
@@ -75,7 +88,7 @@ class SantaFlowService(
             friendName = friendName,
             notice = notice,
             toGift = to?.dto(),
-            toSanta = toSantaId?.let { santaRef(it) },
+            toSanta = toSantaRef(),
             counterNotice = counterNotice,
             completed = completed,
             completedName = completedName,
@@ -115,8 +128,8 @@ class SantaFlowService(
         } catch (e: CompletionException) {
             throw e.cause ?: e
         }
-        val referrer = req.linkToken?.takeIf { it.isNotBlank() }
-            ?.let { exchanges.findByToken(it) }?.fromSantaId?.takeIf { it != 0L }
+        val linkEx = req.linkToken?.takeIf { it.isNotBlank() }?.let { exchanges.findByToken(it) }
+        val referrer = linkEx?.fromSantaId?.takeIf { it != 0L }
         val santa = santas.save(
             Santa(
                 nickname = nickname,
@@ -128,10 +141,23 @@ class SantaFlowService(
                 referrerId = referrer,
             ),
         )
+        if (linkEx != null && linkEx.appliedAt == null && !linkEx.completed && linkEx.fromSantaId != santa.id) {
+            linkEx.appliedAt = LocalDateTime.now()
+            linkEx.friendSantaId = santa.id
+            exchanges.save(linkEx)
+        }
         return santa.dto()
     }
 
     fun getSanta(id: Long): SantaDto = findSanta(id).dto()
+
+    /** 후원은 외부 후원처 링크로 하므로, 발령은 금액 없이 승진 처리만 한다 */
+    @Transactional
+    fun promote(id: Long): SantaDto {
+        val santa = findSanta(id)
+        santa.promoted = true
+        return santas.save(santa).dto()
+    }
 
     // ---------- 선물 ----------
 
@@ -153,7 +179,11 @@ class SantaFlowService(
     @Transactional
     fun createExchange(req: CreateExchangeRequest): ExchangeDto {
         val santa = findSanta(req.santaId)
-        val gift = findGift(req.giftId)
+        // giftId 없이 type과 message를 주면 반쪽 생성까지 한 번에 처리한다 (반쪽 보내기 화면 한 장)
+        val giftId = if (req.giftId == 0L && req.type != null) {
+            createGift(CreateGiftRequest(req.santaId, req.type, req.message ?: "")).id
+        } else req.giftId
+        val gift = findGift(giftId)
         if (gift.santaId != santa.id) throw BadRequestException("본인의 반쪽 선물만 보낼 수 있습니다.")
         val friend = req.friendName?.trim()?.takeIf { it.isNotEmpty() }
         val tip = req.tip?.trim()?.takeIf { it.isNotEmpty() }
@@ -201,6 +231,9 @@ class SantaFlowService(
         ex.completed = true
         ex.completedName = merged.name
         ex.completedStory = merged.story
+        ex.repliedAt = LocalDateTime.now()
+        if (ex.appliedAt == null) ex.appliedAt = ex.repliedAt
+        if (ex.friendSantaId == null) ex.friendSantaId = santa.id
         return exchanges.save(ex).dto()
     }
 
@@ -209,20 +242,63 @@ class SantaFlowService(
         val ex = findExchange(token)
         if (ex.completed) throw BadRequestException("이미 완성된 교환입니다.")
         val seeds = gifts.findBySeedTrueOrderByIdAsc().take(15)
-        if (seeds.isEmpty()) throw NotFoundException("산타 본부에 남은 반쪽 선물이 없습니다.")
+        val queue = exchanges.findHqQueue(ex.fromSantaId, ex.token).distinctByGift()
+        if (seeds.isEmpty() && queue.isEmpty()) throw NotFoundException("북극 우체국에 남은 반쪽 선물이 없습니다.")
         val answers = santas.findById(ex.fromSantaId).map { it.answerList() }.orElse(emptyList())
+        // 답변이 같으면 AI가 늘 같은 반쪽을 고르므로, 무작위 후보 6개 안에서 고르게 한다
+        val picked = pickPool(queue.map { it.fromGiftId }, seeds.map { it.id }, random)
+        val pool = picked.pool.map { findGift(it) }
         val pickedId = runCatching {
-            ai.pickSeed(answers, seeds.map { SeedCandidate(it.id, giftName(it.type), it.message) })
+            ai.pickSeed(answers, pool.map { SeedCandidate(it.id, giftName(it.type), it.message) })
         }.getOrNull()
-        val seed = seeds.firstOrNull { it.id == pickedId } ?: seeds[random.nextInt(seeds.size)]
+        val chosen = pool.firstOrNull { it.id == pickedId } ?: pool[random.nextInt(pool.size)]
         val from = findGift(ex.fromGiftId)
-        val merged = ai.merge(from.card(), seed.card())
-        ex.toGiftId = seed.id
-        ex.toSantaId = 0
+        val merged = ai.merge(from.card(), chosen.card())
+        var toSanta = 0L
+        if (picked.real) {
+            val other = queue.first { it.fromGiftId == chosen.id }
+            other.delivered = true
+            exchanges.save(other)
+            toSanta = other.fromSantaId
+        }
+        ex.toGiftId = chosen.id
+        ex.toSantaId = toSanta
+        ex.hq = true
+        ex.delivered = false
         ex.completed = true
         ex.completedName = merged.name
         ex.completedStory = merged.story
+        ex.repliedAt = LocalDateTime.now()
         return exchanges.save(ex).dto()
+    }
+
+    @Transactional
+    fun open(token: String, santaId: Long?): Map<String, Boolean> {
+        val ex = findExchange(token)
+        if (santaId != null && santaId == ex.fromSantaId) return mapOf("ok" to true)
+        if (ex.openedAt == null) {
+            ex.openedAt = LocalDateTime.now()
+            exchanges.save(ex)
+        }
+        return mapOf("ok" to true)
+    }
+
+    fun sentExchanges(santaId: Long): List<TrackedExchangeDto> {
+        findSanta(santaId)
+        return exchanges.findByFromSantaIdAndFriendNameIsNotNullOrderByIdDesc(santaId).map { ex ->
+            val friendId = ex.friendSantaId ?: ex.toSantaId?.takeIf { it != 0L }
+            TrackedExchangeDto(
+                token = ex.token,
+                friendName = ex.friendName,
+                status = trackStatus(ex.completed, ex.appliedAt, ex.openedAt),
+                sentAt = ex.createdAt.toString(),
+                openedAt = ex.openedAt?.toString(),
+                appliedAt = ex.appliedAt?.toString(),
+                repliedAt = ex.repliedAt?.toString(),
+                friendCodename = friendId?.let { santas.findById(it).map { s -> s.codename }.orElse(null) },
+                completedName = ex.completedName,
+            )
+        }
     }
 
     // ---------- 후원 ----------
@@ -233,6 +309,14 @@ class SantaFlowService(
         val item = req.item.trim()
         if (item.isEmpty()) throw BadRequestException("후원 품목을 선택해 주세요.")
         if (req.amount < 100) throw BadRequestException("후원 금액은 100원 이상이어야 합니다.")
+        val sName = req.statueName?.trim()?.takeIf { it.isNotEmpty() }
+        val sMsg = req.statueMessage?.trim()?.takeIf { it.isNotEmpty() }
+        val style = req.style ?: 0
+        if (style !in STATUE_STYLES) throw BadRequestException("동상 모양이 올바르지 않습니다.")
+        if (sName != null && sName.length > 12) throw BadRequestException("동상 이름은 12자 이내로 적어 주세요.")
+        if (sMsg != null && sMsg.length > 50) throw BadRequestException("동상 멘트는 50자 이내로 적어 주세요.")
+        sName?.let { ai.requireClean(it) }
+        sMsg?.let { ai.requireClean(it) }
         donations.save(Donation(santaId = santa.id, item = item, amount = req.amount))
         santa.promoted = true
         santas.save(santa)
@@ -243,12 +327,73 @@ class SantaFlowService(
             else -> "황금"
         }
         val completedName = exchanges.findCompletedBySanta(santa.id).firstOrNull()?.completedName
-        val epitaph = ai.epitaph(santa.codename, santa.answerList(), completedName, item)
-        val statue = statues.save(Statue(santaId = santa.id, epitaph = epitaph, tier = tier))
+        val epitaph = sMsg ?: ai.epitaph(santa.codename, santa.answerList(), completedName, item)
+        val statue = statues.save(
+            Statue(santaId = santa.id, epitaph = epitaph, tier = tier, name = sName ?: santa.codename, message = epitaph, style = style),
+        )
         return DonationResponse(santa.dto(), statue.dto(santa.codename))
     }
 
-    private fun Statue.dto(codename: String) = StatueDto(id, santaId, codename, epitaph, tier)
+    private fun Statue.dto(codename: String) =
+        StatueDto(id, santaId, codename, message ?: epitaph, tier, name ?: codename, message ?: epitaph, style ?: 0)
+
+    @Transactional
+    fun updateStatue(id: Long, req: UpdateStatueRequest): StatueDto {
+        val st = statues.findById(id).orElseThrow { NotFoundException("해당 동상을 찾을 수 없습니다.") }
+        if (st.santaId != req.santaId) throw BadRequestException("본인의 동상만 수정할 수 있습니다.")
+        val santa = findSanta(st.santaId)
+        req.name?.trim()?.let {
+            if (it.isEmpty()) throw BadRequestException("동상 이름을 입력해 주세요.")
+            if (it.length > 12) throw BadRequestException("동상 이름은 12자 이내로 적어 주세요.")
+            ai.requireClean(it)
+            st.name = it
+        }
+        req.message?.trim()?.let {
+            if (it.isEmpty()) throw BadRequestException("동상 멘트를 입력해 주세요.")
+            if (it.length > 50) throw BadRequestException("동상 멘트는 50자 이내로 적어 주세요.")
+            ai.requireClean(it)
+            st.message = it
+            st.epitaph = it
+        }
+        req.style?.let {
+            if (it !in STATUE_STYLES) throw BadRequestException("동상 모양이 올바르지 않습니다.")
+            st.style = it
+        }
+        return statues.save(st).dto(santa.codename)
+    }
+
+    fun epitaphSuggestions(santaId: Long): SuggestionsResponse {
+        val santa = findSanta(santaId)
+        val completedName = exchanges.findCompletedBySanta(santa.id).firstOrNull()?.completedName
+        val item = donations.findFirstBySantaIdOrderByIdDesc(santa.id)?.item
+        return SuggestionsResponse(ai.epitaphSuggestions(santa.codename, santa.answerList(), completedName, item))
+    }
+
+    // ---------- 오너먼트 ----------
+
+    fun ornaments(): OrnamentsResponse {
+        val cache = HashMap<Long, String>()
+        return OrnamentsResponse(
+            ornaments.findTop200ByOrderByIdDesc().map {
+                val name = cache.getOrPut(it.santaId) { santaRef(it.santaId).codename }
+                OrnamentDto(it.id, it.santaId, name, it.shape, it.message, it.x, it.y)
+            },
+        )
+    }
+
+    @Transactional
+    fun createOrnament(req: CreateOrnamentRequest): OrnamentDto {
+        val santa = findSanta(req.santaId)
+        if (req.shape !in ORNAMENT_SHAPES) throw BadRequestException("오너먼트 모양이 올바르지 않습니다.")
+        val message = req.message.trim()
+        if (message.isEmpty()) throw BadRequestException("한마디를 입력해 주세요.")
+        if (message.length > 30) throw BadRequestException("한마디는 30자 이내로 적어 주세요.")
+        if (req.x !in 0.0..1.0 || req.y !in 0.0..1.0) throw BadRequestException("오너먼트 위치가 올바르지 않습니다.")
+        if (ornaments.countBySantaId(santa.id) >= 3) throw BadRequestException("오너먼트는 산타당 3개까지 걸 수 있습니다.")
+        ai.requireClean(message)
+        val o = ornaments.save(Ornament(santaId = santa.id, shape = req.shape, message = message, x = req.x, y = req.y))
+        return OrnamentDto(o.id, o.santaId, santa.codename, o.shape, o.message, o.x, o.y)
+    }
 
     // ---------- 트리 ----------
 
@@ -269,6 +414,7 @@ class SantaFlowService(
             santaCount = santas.count(),
             completedCount = exchanges.countByCompletedTrue(),
             statueCount = statues.count(),
+            ornamentCount = ornaments.count(),
             completed = completed,
             statues = statueList,
         )

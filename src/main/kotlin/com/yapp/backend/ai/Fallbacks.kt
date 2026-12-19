@@ -10,9 +10,9 @@ object Fallbacks {
         val b = answers.getOrNull(1)?.answer?.let { clip(it, 20) }
         return when {
             a != null && b != null ->
-                "계획은 \"$a\", 연락에는 \"$b\"라고 하셨는데, 이 둘이 한 사람의 답변이 맞습니까?"
-            a != null -> "\"$a\"라고 답하셨는데, 그 계획에 동행자 모집 공고를 내신 적은 있습니까?"
-            else -> "올해 크리스마스에 가장 먼저 꺼낼 이불의 색상을 말씀해 주십시오."
+                "제출하신 답변 \"$a\"${Korean.gwaWa(a)} \"$b\"${Korean.eulReul(b)} 증거물로 제출합니다. 이 둘이 한 사람의 답변이 맞습니까?"
+            a != null -> "\"$a\"라고 답하셨습니다. 그 계획에 동행자 모집 공고를 내신 적은 있습니까?"
+            else -> "지금 커플이 문 앞에 서 있다고 가정하겠습니다. 이불을 덮으시겠습니까, 선물을 건네시겠습니까?"
         }
     }
 
@@ -90,7 +90,7 @@ object Fallbacks {
             metrics = metrics,
             typeName = type.first,
             typeDescription = type.second,
-            opinion = "${clip(nickname, 10)} 환자는 커플 노출 시에도 염장 증상이 거의 관찰되지 않음. 임시 산타 업무에 적합하다고 판단함.",
+            opinion = "${clip(nickname, 10)} 환자는 커플 노출 시에도 염장 증상이 관찰되지 않아 임시 산타 업무에 적합하다고 판단함. 단, 증상이 없는 것이 아니라 익숙한 것으로 추정됨.",
             prescription = prescription,
         )
     }
@@ -109,7 +109,7 @@ object Fallbacks {
     }
 
     fun counterNotice(senderCodename: String, targetCodename: String, counterTip: String): String =
-        "귀하는 \"$senderCodename\"에 의해 역으로 제보되었습니다. 제보 사유(${clip(counterTip, 40)})가 사실로 확인되었으며, 제보자 \"$targetCodename\" 또한 동일 조건의 솔로임이 함께 확인되었습니다. 나만 당할 수는 없었다는 것이 제보자의 입장입니다."
+        "귀하는 \"$senderCodename\"에 의해 역으로 제보되었습니다. 제보 사유(${clip(counterTip, 40)})가 사실로 확인되었으며, 제보자 \"$targetCodename\" 또한 동일 조건의 솔로임이 함께 확인되었습니다. 나만 당할 수는 없었다는 것이 제보자의 입장이며, 본 통지서에 대한 이의 제기는 접수하지 않습니다."
 
     fun merge(a: HalfGift, b: HalfGift): MergedGift {
         if (a.name == b.name) {
@@ -129,5 +129,19 @@ object Fallbacks {
     fun epitaph(codename: String, completedGiftName: String?, donationItem: String): String {
         val gift = completedGiftName?.let { "\"$it\"${Korean.eulReul(it)} 완성하고, " } ?: ""
         return "이 산타($codename)는 ${gift}${Korean.eulReulOf(donationItem.trim())} 배달하여 반쪽이던 크리스마스를 채웠다."
+    }
+
+    /** 비문 추천 3개 fallback. 톤: 웃김 / 찡함 / 허세. 각 40자 이내 */
+    fun epitaphSuggestions(codename: String, completedGiftName: String?, donationItem: String?): List<String> {
+        // 단어 중간에서 자르면 "넷플릭스 차단 ," 같은 문구가 나오므로, 길면 이름을 빼고 짧은 문장을 쓴다
+        val item = donationItem?.trim()?.takeIf { it.isNotEmpty() } ?: "선물"
+        val gift = completedGiftName?.trim()?.takeIf { it.isNotEmpty() }
+        fun pick(full: String, short: String) = if (full.length <= 40) full else short
+        return listOf(
+            pick("${codename.trim()}, ${Korean.eulReulOf(item)} 배달하고도 끝내 솔로였음", "${Korean.eulReulOf(item)} 배달하고도 끝내 솔로였음"),
+            if (gift != null) pick("혼자였던 밤, ${gift}${Korean.euroRo(gift)} 둘이 되었다", "혼자였던 밤, 반쪽과 반쪽이 만나 둘이 되었다")
+            else "혼자였던 밤에도 배달은 멈추지 않았다",
+            pick("${codename.trim()}, 커플 천지를 홀로 평정함", "커플 천지를 홀로 평정한 전설의 산타"),
+        )
     }
 }

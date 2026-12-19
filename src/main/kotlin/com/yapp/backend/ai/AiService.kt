@@ -55,4 +55,7 @@ interface AiService {
 
     /** 동상 비문 한 문장 */
     fun epitaph(codename: String, answers: List<QA>, completedGiftName: String?, donationItem: String): String
+
+    /** 동상 비문 추천 3개 (각 40자 이내, 서로 다른 톤: 웃김 / 찡함 / 허세) */
+    fun epitaphSuggestions(codename: String, answers: List<QA>, completedGiftName: String?, donationItem: String?): List<String>
 }
