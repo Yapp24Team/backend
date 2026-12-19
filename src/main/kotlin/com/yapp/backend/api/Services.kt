@@ -276,10 +276,18 @@ class SantaFlowService(
     fun open(token: String, santaId: Long?): Map<String, Boolean> {
         val ex = findExchange(token)
         if (santaId != null && santaId == ex.fromSantaId) return mapOf("ok" to true)
+        var changed = false
         if (ex.openedAt == null) {
             ex.openedAt = LocalDateTime.now()
-            exchanges.save(ex)
+            changed = true
         }
+        // 이미 산타인 친구가 링크를 열면 그 친구의 메시지함 '받은 반쪽'에 바로 보이게 연결한다
+        if (santaId != null && ex.friendSantaId == null && !ex.completed && santas.existsById(santaId)) {
+            ex.friendSantaId = santaId
+            if (ex.appliedAt == null) ex.appliedAt = LocalDateTime.now()
+            changed = true
+        }
+        if (changed) exchanges.save(ex)
         return mapOf("ok" to true)
     }
 
@@ -299,6 +307,21 @@ class SantaFlowService(
                 completedName = ex.completedName,
             )
         }
+    }
+
+    /** 메시지함: 내가 보낸 제보와, 친구가 보내서 내가 링크로 받은 반쪽 */
+    fun inbox(santaId: Long): InboxResponse {
+        val received = exchanges.findByFriendSantaIdOrderByIdDesc(santaId).map { ex ->
+            ReceivedDto(
+                token = ex.token,
+                fromCodename = santas.findById(ex.fromSantaId).map { it.codename }.orElse("익명의 산타"),
+                fromGift = findGift(ex.fromGiftId).dto(),
+                completed = ex.completed,
+                completedName = ex.completedName,
+                receivedAt = (ex.appliedAt ?: ex.createdAt).toString(),
+            )
+        }
+        return InboxResponse(sentExchanges(santaId), received)
     }
 
     // ---------- 후원 ----------

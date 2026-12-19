@@ -19,6 +19,7 @@ interface ExchangeRepository : JpaRepository<Exchange, Long> {
     fun findTop30ByCompletedTrueOrderByIdDesc(): List<Exchange>
 
     fun findByFromSantaIdAndFriendNameIsNotNullOrderByIdDesc(fromSantaId: Long): List<Exchange>
+    fun findByFriendSantaIdOrderByIdDesc(friendSantaId: Long): List<Exchange>
 
     @Query("select e from Exchange e where e.hq = true and (e.delivered is null or e.delivered = false) and e.fromSantaId <> :me and e.fromSantaId <> 0 and e.token <> :token order by e.id desc")
     fun findHqQueue(@Param("me") me: Long, @Param("token") token: String): List<Exchange>

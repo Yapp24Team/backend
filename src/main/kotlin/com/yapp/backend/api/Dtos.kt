@@ -85,6 +85,15 @@ data class TrackedExchangeDto(
     val friendCodename: String?,
     val completedName: String?,
 )
+data class ReceivedDto(
+    val token: String,
+    val fromCodename: String,
+    val fromGift: GiftDto,
+    val completed: Boolean,
+    val completedName: String?,
+    val receivedAt: String,
+)
+data class InboxResponse(val sent: List<TrackedExchangeDto>, val received: List<ReceivedDto>)
 data class SuggestionsResponse(val suggestions: List<String>)
 data class OrnamentDto(val id: Long, val santaId: Long, val codename: String, val shape: String, val message: String, val x: Double, val y: Double)
 data class OrnamentsResponse(val ornaments: List<OrnamentDto>)

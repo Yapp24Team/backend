@@ -49,6 +49,9 @@ class SantaController(private val service: SantaFlowService) {
     fun open(@PathVariable token: String, @RequestBody(required = false) req: OpenRequest?) =
         service.open(token, req?.santaId)
 
+    @GetMapping("/santas/{id}/inbox")
+    fun inbox(@PathVariable id: Long) = service.inbox(id)
+
     @GetMapping("/santas/{id}/exchanges")
     fun sent(@PathVariable id: Long) = service.sentExchanges(id)
 
