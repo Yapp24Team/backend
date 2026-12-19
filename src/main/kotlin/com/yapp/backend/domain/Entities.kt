@@ -94,12 +94,10 @@ object GiftTypes {
         "ssangssangbar" to "아이스크림 반쪽",
         "airpod" to "에어팟 한 쪽",
         "heart" to "반쪽 하트",
-        "chopstick" to "젓가락 한 짝",
-        "ring" to "커플링 한 짝",
     )
 
     /** 면접 답변으로 뽑히는 반쪽 6종. 답변이 같으면 같은 반쪽이 나와서, 짝이 맞는다는 건 답변이 통했다는 뜻이 된다 */
-    val DRAW: List<String> = listOf("mitten", "bungeoppang", "sock", "ssangssangbar", "heart", "ring")
+    val DRAW: List<String> = listOf("mitten", "bungeoppang", "sock", "ssangssangbar", "heart", "airpod")
 
     fun drawFor(answers: List<String>): String {
         val h = answers.joinToString("|").fold(17) { acc, c -> acc * 31 + c.code }
