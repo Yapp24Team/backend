@@ -55,7 +55,7 @@ class KoreanTest {
 
     @Test
     fun mergeFallback() {
-        val same = Fallbacks.merge(HalfGift("쌍쌍바 반쪽", "a"), HalfGift("쌍쌍바 반쪽", "b"))
+        val same = Fallbacks.merge(HalfGift("아이스크림 반쪽", "a"), HalfGift("아이스크림 반쪽", "b"))
         assertTrue(same.name.contains("완벽한 한 쌍"))
         val diff = Fallbacks.merge(HalfGift("벙어리장갑 한 짝", "a"), HalfGift("붕어빵 반 마리", "b"))
         assertTrue(diff.name.contains("세트"))

@@ -49,6 +49,7 @@ class SantaFlowService(
     private fun Santa.dto() = SantaDto(
         id, nickname, codename, evaluation, fitness, promoted,
         report?.let { runCatching { mapper.readValue<Report>(it) }.getOrNull() },
+        GiftTypes.drawFor(answerList().map { it.answer }),
     )
 
     private fun giftName(type: String) = GiftTypes.NAMES[type] ?: type
@@ -93,7 +94,14 @@ class SantaFlowService(
             completed = completed,
             completedName = completedName,
             completedStory = completedStory,
+            matched = matchedOf(this),
         )
+    }
+
+    /** 답례 반쪽이 도착했을 때만 의미가 있다. 같은 종류면 짝이 맞은 것 */
+    private fun matchedOf(ex: Exchange): Boolean? {
+        val to = ex.toGiftId ?: return null
+        return gifts.findById(to).map { it.type == findGift(ex.fromGiftId).type }.orElse(null)
     }
 
     private fun newToken(): String {
@@ -225,12 +233,15 @@ class SantaFlowService(
             ex.counterTip = counterTip
             ex.counterNotice = ai.counterNotice(santa.codename, senderCodename, counterTip)
         }
-        val merged = ai.merge(from.card(), gift.card())
         ex.toGiftId = gift.id
         ex.toSantaId = santa.id
         ex.completed = true
-        ex.completedName = merged.name
-        ex.completedStory = merged.story
+        // 짝이 맞을 때만 AI가 완성 선물을 쓴다. 안 맞으면 각자 다른 친구와 다시 합쳐 보게 한다
+        if (gift.type == from.type) {
+            val merged = ai.merge(from.card(), gift.card())
+            ex.completedName = merged.name
+            ex.completedStory = merged.story
+        }
         ex.repliedAt = LocalDateTime.now()
         if (ex.appliedAt == null) ex.appliedAt = ex.repliedAt
         if (ex.friendSantaId == null) ex.friendSantaId = santa.id
@@ -305,6 +316,7 @@ class SantaFlowService(
                 repliedAt = ex.repliedAt?.toString(),
                 friendCodename = friendId?.let { santas.findById(it).map { s -> s.codename }.orElse(null) },
                 completedName = ex.completedName,
+                matched = matchedOf(ex),
             )
         }
     }
@@ -319,6 +331,7 @@ class SantaFlowService(
                 completed = ex.completed,
                 completedName = ex.completedName,
                 receivedAt = (ex.appliedAt ?: ex.createdAt).toString(),
+                matched = matchedOf(ex),
             )
         }
         return InboxResponse(sentExchanges(santaId), received)

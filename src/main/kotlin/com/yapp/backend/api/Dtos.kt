@@ -49,6 +49,7 @@ data class SantaDto(
     val fitness: Int,
     val promoted: Boolean,
     val report: Report?,
+    val giftType: String,
 )
 data class SantaRef(val id: Long, val codename: String)
 data class ExchangeDto(
@@ -63,6 +64,7 @@ data class ExchangeDto(
     val completed: Boolean,
     val completedName: String?,
     val completedStory: String?,
+    val matched: Boolean?,
 )
 data class StatueDto(
     val id: Long,
@@ -84,6 +86,7 @@ data class TrackedExchangeDto(
     val repliedAt: String?,
     val friendCodename: String?,
     val completedName: String?,
+    val matched: Boolean?,
 )
 data class ReceivedDto(
     val token: String,
@@ -92,6 +95,7 @@ data class ReceivedDto(
     val completed: Boolean,
     val completedName: String?,
     val receivedAt: String,
+    val matched: Boolean?,
 )
 data class InboxResponse(val sent: List<TrackedExchangeDto>, val received: List<ReceivedDto>)
 data class SuggestionsResponse(val suggestions: List<String>)
