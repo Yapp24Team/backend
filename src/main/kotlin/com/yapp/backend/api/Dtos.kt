@@ -1,0 +1,64 @@
+package com.yapp.backend.api
+
+import com.yapp.backend.ai.QA
+import com.yapp.backend.ai.Report
+
+class NotFoundException(message: String) : RuntimeException(message)
+class BadRequestException(message: String) : RuntimeException(message)
+
+// 요청
+data class FollowUpRequest(val answers: List<QA> = emptyList())
+data class CreateSantaRequest(val nickname: String = "", val answers: List<QA> = emptyList(), val linkToken: String? = null)
+data class CreateGiftRequest(val santaId: Long = 0, val type: String = "", val message: String = "")
+data class CreateExchangeRequest(
+    val santaId: Long = 0,
+    val giftId: Long = 0,
+    val friendName: String? = null,
+    val tip: String? = null,
+    val reason: String? = null,
+)
+data class ReplyRequest(val santaId: Long = 0, val giftId: Long = 0, val counterTip: String? = null)
+data class DonationRequest(val santaId: Long = 0, val item: String = "", val amount: Int = 0)
+
+// 응답
+data class FollowUpResponse(val question: String)
+data class GiftDto(
+    val id: Long,
+    val santaId: Long,
+    val type: String,
+    val name: String,
+    val message: String,
+)
+data class SantaDto(
+    val id: Long,
+    val nickname: String,
+    val codename: String,
+    val evaluation: String,
+    val fitness: Int,
+    val promoted: Boolean,
+    val report: Report?,
+)
+data class SantaRef(val id: Long, val codename: String)
+data class ExchangeDto(
+    val token: String,
+    val fromSanta: SantaRef,
+    val fromGift: GiftDto,
+    val friendName: String?,
+    val notice: String?,
+    val toGift: GiftDto?,
+    val toSanta: SantaRef?,
+    val counterNotice: String?,
+    val completed: Boolean,
+    val completedName: String?,
+    val completedStory: String?,
+)
+data class StatueDto(val id: Long, val santaId: Long, val codename: String, val epitaph: String, val tier: String)
+data class DonationResponse(val santa: SantaDto, val statue: StatueDto)
+data class CompletedDto(val name: String, val story: String, val codenames: List<String>)
+data class TreeResponse(
+    val santaCount: Long,
+    val completedCount: Long,
+    val statueCount: Long,
+    val completed: List<CompletedDto>,
+    val statues: List<StatueDto>,
+)
