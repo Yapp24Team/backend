@@ -46,6 +46,7 @@ class ProtectionFilter : OncePerRequestFilter() {
         private val PROTECTED = listOf(
             Regex("^/api/interview/follow-up/?$"),
             Regex("^/api/santas/?$"),
+            Regex("^/api/art/?$"),
             Regex("^/api/exchanges/?$"),
             Regex("^/api/exchanges/[^/]+/reply/?$"),
             Regex("^/api/exchanges/[^/]+/hq/?$"),

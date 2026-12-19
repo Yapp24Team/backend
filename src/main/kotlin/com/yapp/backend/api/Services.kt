@@ -24,8 +24,7 @@ import tools.jackson.databind.ObjectMapper
 import tools.jackson.module.kotlin.readValue
 import java.security.SecureRandom
 import java.time.LocalDateTime
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CompletionException
+import com.yapp.backend.ai.GiftArt
 
 const val HQ_NAME = "산타 본부"
 val STATUE_STYLES = 0..7
@@ -34,6 +33,7 @@ val ORNAMENT_SHAPES = setOf("red", "green", "star", "bell", "candy", "sock")
 @Service
 class SantaFlowService(
     private val ai: AiService,
+    private val art: GiftArt,
     private val mapper: ObjectMapper,
     private val santas: SantaRepository,
     private val gifts: GiftRepository,
@@ -49,10 +49,10 @@ class SantaFlowService(
     private fun Santa.dto() = SantaDto(
         id, nickname, codename, evaluation, fitness, promoted,
         report?.let { runCatching { mapper.readValue<Report>(it) }.getOrNull() },
-        GiftTypes.drawFor(answerList().map { it.answer }),
+        if (answers == "[]") GiftTypes.DRAW[(id % GiftTypes.DRAW.size).toInt()] else GiftTypes.drawFor(answerList().map { it.answer }),
     )
 
-    private fun giftName(type: String) = GiftTypes.NAMES[type] ?: type
+    private fun giftName(type: String) = if (type.startsWith("art-")) "반쪽 선물" else GiftTypes.NAMES[type] ?: type
 
     private fun Gift.dto() = GiftDto(id, santaId, type, giftName(type), message)
 
@@ -125,27 +125,13 @@ class SantaFlowService(
         val nickname = req.nickname.trim()
         if (nickname.isEmpty()) throw BadRequestException("닉네임을 입력해 주세요.")
         if (nickname.length > 20) throw BadRequestException("닉네임은 20자 이내로 입력해 주세요.")
-        if (req.answers.isEmpty()) throw BadRequestException("면접 답변이 비어 있습니다.")
-        val evalFuture = CompletableFuture.supplyAsync { ai.evaluate(nickname, req.answers) }
-        val reportFuture = CompletableFuture.supplyAsync { ai.report(nickname, req.answers) }
-        val eval: com.yapp.backend.ai.Evaluation
-        val report: Report
-        try {
-            eval = evalFuture.join()
-            report = reportFuture.join()
-        } catch (e: CompletionException) {
-            throw e.cause ?: e
-        }
+        ai.requireClean(nickname)
         val linkEx = req.linkToken?.takeIf { it.isNotBlank() }?.let { exchanges.findByToken(it) }
         val referrer = linkEx?.fromSantaId?.takeIf { it != 0L }
         val santa = santas.save(
             Santa(
                 nickname = nickname,
-                codename = eval.codename,
-                answers = mapper.writeValueAsString(req.answers),
-                evaluation = eval.evaluation,
-                fitness = eval.fitness.coerceIn(0, 100),
-                report = mapper.writeValueAsString(report),
+                codename = "${nickname} 산타",
                 referrerId = referrer,
             ),
         )
@@ -155,6 +141,11 @@ class SantaFlowService(
             exchanges.save(linkEx)
         }
         return santa.dto()
+    }
+
+    fun createArt(req: ArtRequest): Map<String, String> {
+        findSanta(req.santaId)
+        return mapOf("type" to art.start(req.santaId, req.prompt.trim()))
     }
 
     fun getSanta(id: Long): SantaDto = findSanta(id).dto()
@@ -172,7 +163,7 @@ class SantaFlowService(
     @Transactional
     fun createGift(req: CreateGiftRequest): GiftDto {
         val type = req.type.trim()
-        if (type !in GiftTypes.NAMES) throw BadRequestException("선물 종류가 올바르지 않습니다.")
+        if (type !in GiftTypes.NAMES && !(type.startsWith("art-${req.santaId}-") && art.file(type) != null)) throw BadRequestException("선물 종류가 올바르지 않습니다.")
         val message = req.message.trim()
         if (message.isEmpty()) throw BadRequestException("한마디를 입력해 주세요.")
         if (message.length > 50) throw BadRequestException("한마디는 50자 이내로 적어 주세요.")
@@ -222,9 +213,12 @@ class SantaFlowService(
         if (ex.completed) throw BadRequestException("이미 완성된 교환입니다.")
         val santa = findSanta(req.santaId)
         if (santa.id == ex.fromSantaId) throw BadRequestException("본인이 보낸 링크에는 답례할 수 없습니다.")
-        val gift = findGift(req.giftId)
-        if (gift.santaId != santa.id) throw BadRequestException("본인의 반쪽 선물만 보낼 수 있습니다.")
         val from = findGift(ex.fromGiftId)
+        val custom = from.type.startsWith("art-")
+        val gift = if (custom) {
+            gifts.save(Gift(santaId = santa.id, type = from.type, message = "나머지 반쪽을 열었어요"))
+        } else findGift(req.giftId)
+        if (gift.santaId != santa.id) throw BadRequestException("본인의 반쪽 선물만 보낼 수 있습니다.")
         val counterTip = req.counterTip?.trim()?.takeIf { it.isNotEmpty() }
         if (counterTip != null && counterTip.length > 50) throw BadRequestException("맞제보 한 줄은 50자 이내로 적어 주세요.")
         if (counterTip != null) {
@@ -237,7 +231,9 @@ class SantaFlowService(
         ex.toSantaId = santa.id
         ex.completed = true
         // 짝이 맞을 때만 AI가 완성 선물을 쓴다. 안 맞으면 각자 다른 친구와 다시 합쳐 보게 한다
-        if (gift.type == from.type) {
+        if (custom) {
+            ex.completedName = "우리의 픽셀 선물"
+        } else if (gift.type == from.type) {
             val merged = ai.merge(from.card(), gift.card())
             ex.completedName = merged.name
             ex.completedStory = merged.story
@@ -342,7 +338,7 @@ class SantaFlowService(
     @Transactional
     fun donate(req: DonationRequest): DonationResponse {
         val santa = findSanta(req.santaId)
-        val item = req.item.trim()
+        val item = req.item.substringBefore("(주문번호").trim()
         if (item.isEmpty()) throw BadRequestException("후원 품목을 선택해 주세요.")
         if (req.amount < 100) throw BadRequestException("후원 금액은 100원 이상이어야 합니다.")
         val sName = req.statueName?.trim()?.takeIf { it.isNotEmpty() }
@@ -401,7 +397,7 @@ class SantaFlowService(
     fun epitaphSuggestions(santaId: Long): SuggestionsResponse {
         val santa = findSanta(santaId)
         val completedName = exchanges.findCompletedBySanta(santa.id).firstOrNull()?.completedName
-        val item = donations.findFirstBySantaIdOrderByIdDesc(santa.id)?.item
+        val item = donations.findFirstBySantaIdOrderByIdDesc(santa.id)?.item?.substringBefore("(주문번호")
         return SuggestionsResponse(ai.epitaphSuggestions(santa.codename, santa.answerList(), completedName, item))
     }
 

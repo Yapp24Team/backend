@@ -9,6 +9,7 @@ class BadRequestException(message: String) : RuntimeException(message)
 // 요청
 data class FollowUpRequest(val answers: List<QA> = emptyList())
 data class CreateSantaRequest(val nickname: String = "", val answers: List<QA> = emptyList(), val linkToken: String? = null)
+data class ArtRequest(val santaId: Long, val prompt: String)
 data class CreateGiftRequest(val santaId: Long = 0, val type: String = "", val message: String = "")
 data class CreateExchangeRequest(
     val santaId: Long = 0,
