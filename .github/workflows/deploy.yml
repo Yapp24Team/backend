@@ -1,0 +1,61 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 배포가 겹치지 않게 마지막 push만 배포한다
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-northeast-2
+  BUCKET: santa-solo-deploy-347754356182
+  INSTANCE_ID: i-0d0980493ef5a94e0
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Test and build
+        run: ./gradlew test bootJar --no-daemon
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::347754356182:role/santa-backend-deploy
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload jar
+        run: aws s3 cp build/libs/backend-0.0.1-SNAPSHOT.jar s3://$BUCKET/app.jar --only-show-errors
+
+      - name: Restart on EC2
+        run: |
+          URL=$(aws s3 presign s3://$BUCKET/app.jar --expires-in 600)
+          cat > cmd.json <<J
+          {"commands":[
+          "curl -sf -o /opt/santa/app.jar.new '$URL' && mv /opt/santa/app.jar.new /opt/santa/app.jar",
+          "systemctl restart santa",
+          "for i in \$(seq 1 60); do curl -sf localhost:8080/api/health >/dev/null && echo READY && exit 0; sleep 2; done; journalctl -u santa -n 50 --no-pager; exit 1"
+          ]}
+          J
+          CID=$(aws ssm send-command --instance-ids $INSTANCE_ID --document-name AWS-RunShellScript \
+            --parameters file://cmd.json --query Command.CommandId --output text)
+          aws ssm wait command-executed --command-id $CID --instance-id $INSTANCE_ID || true
+          aws ssm get-command-invocation --command-id $CID --instance-id $INSTANCE_ID \
+            --query '[Status,StandardOutputContent]' --output text | tee out.txt
+          grep -q READY out.txt
