@@ -24,6 +24,7 @@ import tools.jackson.databind.ObjectMapper
 import tools.jackson.module.kotlin.readValue
 import java.security.SecureRandom
 import java.time.LocalDateTime
+import java.util.concurrent.CompletableFuture
 import com.yapp.backend.ai.GiftArt
 
 const val HQ_NAME = "산타 본부"
@@ -126,12 +127,19 @@ class SantaFlowService(
         if (nickname.isEmpty()) throw BadRequestException("닉네임을 입력해 주세요.")
         if (nickname.length > 20) throw BadRequestException("닉네임은 20자 이내로 입력해 주세요.")
         ai.requireClean(nickname)
+        // 면접 답변이 있으면 AI가 평가와 검사 결과서를 동시에 쓴다. 답변 없이 오면 이름만으로 바로 채용한다
+        val eval = if (req.answers.isEmpty()) null else CompletableFuture.supplyAsync { ai.evaluate(nickname, req.answers) }
+        val report = if (req.answers.isEmpty()) null else CompletableFuture.supplyAsync { ai.report(nickname, req.answers) }
         val linkEx = req.linkToken?.takeIf { it.isNotBlank() }?.let { exchanges.findByToken(it) }
         val referrer = linkEx?.fromSantaId?.takeIf { it != 0L }
         val santa = santas.save(
             Santa(
                 nickname = nickname,
-                codename = "${nickname} 산타",
+                codename = eval?.join()?.codename ?: "${nickname} 산타",
+                answers = mapper.writeValueAsString(req.answers),
+                evaluation = eval?.join()?.evaluation ?: "",
+                fitness = eval?.join()?.fitness?.coerceIn(0, 100) ?: 80,
+                report = report?.join()?.let { mapper.writeValueAsString(it) },
                 referrerId = referrer,
             ),
         )
